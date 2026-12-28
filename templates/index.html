@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Calibra 3D — Analizador y Calibrador Binario</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background-image: linear-gradient(rgba(10, 15, 25, 0.85), rgba(10, 15, 25, 0.92)), url('/static/Fondo1.jpg');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 25px 15px;
+        }
+        .panel {
+            background: rgba(15, 23, 42, 0.90);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 20px;
+            width: 100%;
+            max-width: 1200px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        .barra-subida { display: flex; gap: 15px; align-items: center; justify-content: center; flex-wrap: wrap; }
+        button {
+            background: #0284c7; color: white; border: none; padding: 10px 20px;
+            border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.2s;
+        }
+        button:hover { background: #0369a1; }
+        .btn-verde { background: #059669; }
+        .btn-verde:hover { background: #047857; }
+        
+        /* Métricas principales estilo Streamlit */
+        .grid-metricas { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-top: 15px; }
+        .metrica { background: #1e293b; padding: 14px; border-radius: 8px; border-left: 4px solid #38bdf8; }
+        .metrica small { color: #94a3b8; display: block; font-size: 0.8rem; margin-bottom: 4px; }
+        .metrica strong { font-size: 1.5rem; color: #f8fafc; }
+
+        /* Panel de Controles ECO */
+        .grid-controles {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+            gap: 20px; background: #1e293b; padding: 18px; border-radius: 8px; margin-top: 20px;
+            border: 1px solid #334155;
+        }
+        .control-item label { display: block; font-size: 0.88rem; margin-bottom: 6px; color: #cbd5e1; }
+        .control-item span { color: #f43f5e; font-weight: bold; }
+        .doble-input { display: flex; gap: 8px; align-items: center; }
+        .doble-input input[type="number"] {
+            width: 80px; background: #0f172a; color: white; border: 1px solid #475569;
+            padding: 6px; border-radius: 6px; text-align: center;
+        }
+        input[type="range"] { width: 100%; accent-color: #f43f5e; cursor: pointer; }
+
+        /* Dos gráficos 3D lado a lado */
+        .grid-graficos { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
+        @media (max-width: 900px) { .grid-graficos { grid-template-columns: 1fr; } }
+        .caja-3d { background: #090d16; border: 1px solid #1e293b; border-radius: 8px; height: 460px; }
+
+        .alerta-seguridad {
+            background: rgba(220, 38, 38, 0.2); border: 1px solid #ef4444; color: #fca5a5;
+            padding: 10px 15px; border-radius: 8px; margin-top: 12px; font-size: 0.9rem;
+        }
+        .visor-hex {
+            font-family: 'Consolas', 'Courier New', monospace; background: #090d16;
+            border: 1px solid #1e293b; border-radius: 8px; padding: 15px;
+            max-height: 240px; overflow-y: auto; font-size: 0.85rem;
+        }
+        .fila-hex { display: grid; grid-template-columns: 90px 1fr 170px; gap: 15px; padding: 3px 0; border-bottom: 1px solid #111827; }
+        .col-offset { color: #38bdf8; font-weight: bold; }
+        .col-ascii { color: #4ade80; border-left: 1px solid #334155; padding-left: 12px; }
+        .oculto { display: none; }
+    </style>
+</head>
+<body>
+
+    <img src="/static/logo.png" alt="Calibra 3D" style="max-width: 440px; width: 90%; margin-bottom: 15px;">
+
+    <!-- SUBIDA DE ARCHIVO -->
+    <div class="panel">
+        <div class="barra-subida">
+            <input type="file" id="input-bin" accept=".bin">
+            <button type="button" onclick="ejecutarAnalisis(true)">🔍 Cargar y Analizar Memoria (.bin)</button>
+            <button type="button" class="btn-verde oculto" id="btn-descargar" onclick="descargarCalibrado()">💾 Exportar .BIN Calibrado</button>
+        </div>
+    </div>
+
+    <!-- PANEL PRINCIPAL -->
+    <div class="panel oculto" id="panel-resultados">
+        <h2 id="titulo-perfil" style="margin:0; color:#f8fafc;">Perfil activo: -</h2>
+        <div id="subtitulo-vehiculos" style="color:#94a3b8; font-size:0.9rem; margin-bottom:15px;">-</div>
+
+        <!-- 4 MÉTRICAS EXACTAS DE STREAMLIT -->
+        <div class="grid-metricas">
+            <div class="metrica"><small>Offset Memoria</small><strong id="met-offset">0x0</strong></div>
+            <div class="metrica"><small>Ahorro Máximo</small><strong id="met-max" style="color:#38bdf8;">0.00 ms</strong></div>
+            <div class="metrica"><small>Ahorro Promedio Zona</small><strong id="met-prom" style="color:#4ade80;">0.00 ms</strong></div>
+            <div class="metrica"><small>Checksum Calculado</small><strong id="met-check">0x0000</strong></div>
+        </div>
+
+        <!-- PARÁMETROS DE CALIBRACIÓN ECO EN VIVO -->
+        <div class="grid-controles">
+            <div class="control-item">
+                <label>Recorte de combustible en crucero (%): <span id="lbl-recorte">12%</span></label>
+                <input type="range" id="in-recorte" min="0" max="20" value="12" oninput="actualizarEnVivo()">
+            </div>
+            <div class="control-item">
+                <label>Rango de RPM crucero:</label>
+                <div class="doble-input">
+                    <input type="number" id="in-rpm-min" value="1500" step="100" onchange="actualizarEnVivo()">
+                    <span>a</span>
+                    <input type="number" id="in-rpm-max" value="3200" step="100" onchange="actualizarEnVivo()">
+                </div>
+            </div>
+            <div class="control-item">
+                <label>Rango de Carga del motor (%):</label>
+                <div class="doble-input">
+                    <input type="number" id="in-carga-min" value="15" step="5" onchange="actualizarEnVivo()">
+                    <span>a</span>
+                    <input type="number" id="in-carga-max" value="45" step="5" onchange="actualizarEnVivo()">
+                </div>
+            </div>
+            <div class="control-item">
+                <label>Pasadas de suavizado espacial: <span id="lbl-pasadas">3</span></label>
+                <input type="range" id="in-pasadas" min="0" max="5" value="3" oninput="actualizarEnVivo()">
+            </div>
+        </div>
+
+        <div id="alerta-riesgo" class="alerta-seguridad">
+            ⚠️ <strong>Candado de Ingeniería:</strong> Un recorte mayor al 8% puede provocar mezcla pobre (Lean). Verifica con sonda Wideband AFR.
+        </div>
+
+        <!-- DOS GRÁFICOS 3D LADO A LADO -->
+        <div class="grid-graficos">
+            <div id="grafico-eco" class="caja-3d"></div>
+            <div id="grafico-delta" class="caja-3d"></div>
+        </div>
+
+        <!-- VISOR HEXADECIMAL -->
+        <h3 style="margin-top:25px; color:#38bdf8;">🔢 Visor Hexadecimal Crudo (Primeros 512 Bytes)</h3>
+        <div class="visor-hex" id="contenedor-hex"></div>
+    </div>
+
+    <script>
+        function actualizarEnVivo() {
+            const recorte = document.getElementById("in-recorte").value;
+            const pasadas = document.getElementById("in-pasadas").value;
+            document.getElementById("lbl-recorte").innerText = recorte + "%";
+            document.getElementById("lbl-pasadas").innerText = pasadas;
+
+            const alerta = document.getElementById("alerta-riesgo");
+            if (parseInt(recorte) > 8) alerta.classList.remove("oculto");
+            else alerta.classList.add("oculto");
+
+            // Recalcula y redibuja los gráficos 3D en tiempo real
+            ejecutarAnalisis(false);
+        }
+
+        async function ejecutarAnalisis(esCargaInicial) {
+            const input = document.getElementById("input-bin");
+            if (!input.files.length) {
+                if (esCargaInicial) alert("Selecciona primero un archivo .bin");
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append("archivo_bin", input.files[0]);
+
+            // Si no es la primera carga, enviamos los valores actuales de los controles
+            if (!esCargaInicial) {
+                formData.append("recorte", document.getElementById("in-recorte").value);
+                formData.append("rpm_min", document.getElementById("in-rpm-min").value);
+                formData.append("rpm_max", document.getElementById("in-rpm-max").value);
+                formData.append("carga_min", document.getElementById("in-carga-min").value);
+                formData.append("carga_max", document.getElementById("in-carga-max").value);
+                formData.append("pasadas", document.getElementById("in-pasadas").value);
+            }
+
+            const respuesta = await fetch("/analizar", { method: "POST", body: formData });
+            const datos = await respuesta.json();
+
+            document.getElementById("panel-resultados").classList.remove("oculto");
+            document.getElementById("btn-descargar").classList.remove("oculto");
+
+            const ecu = datos.ecu_detectada;
+            document.getElementById("titulo-perfil").innerText = `Perfil activo: ${ecu.perfil_activo}`;
+            document.getElementById("subtitulo-vehiculos").innerText = `Vehículos compatibles: ${ecu.vehiculos_referencia} | Arquitectura: ${ecu.tipo_dato}`;
+            document.getElementById("met-offset").innerText = ecu.offset_hex;
+
+            // Si es la primera vez que se sube el archivo, cargamos los rangos recomendados de Google Sheets
+            if (esCargaInicial) {
+                document.getElementById("in-rpm-min").value = ecu.rpm_min || 1500;
+                document.getElementById("in-rpm-max").value = ecu.rpm_max || 3200;
+                document.getElementById("in-carga-min").value = ecu.carga_min || 15;
+                document.getElementById("in-carga-max").value = ecu.carga_max || 45;
+            }
+
+            const cal = datos.calibracion;
+            if (cal) {
+                document.getElementById("met-max").innerText = `${cal.ahorro_max} ms`;
+                document.getElementById("met-prom").innerText = `${cal.ahorro_promedio} ms`;
+                document.getElementById("met-check").innerText = cal.checksum_hex;
+
+                // Configuración de malla negra idéntica a Streamlit
+                const contornoMalla = {
+                    x: { show: true, color: '#000000', width: 2 },
+                    y: { show: true, color: '#000000', width: 2 },
+                    z: { show: false }
+                };
+
+                const camaraFija = { eye: { x: 1.6, y: -1.6, z: 0.9 } };
+
+                // GRÁFICO 1: MAPA CALIBRADO ECO
+                Plotly.react('grafico-eco', [{
+                    z: cal.z_eco, x: cal.rpm, y: cal.carga,
+                    type: 'surface', colorscale: 'Viridis', contours: contornoMalla, showscale: false
+                }], {
+                    title: { text: 'Mapa Calibrado ECO (ms)', font: { color: '#f8fafc', size: 15 } },
+                    paper_bgcolor: '#090d16',
+                    scene: {
+                        xaxis: { title: 'RPM', color: '#94a3b8' },
+                        yaxis: { title: 'Carga (%)', color: '#94a3b8' },
+                        zaxis: { title: 'ms', color: '#38bdf8' },
+                        camera: camaraFija
+                    },
+                    margin: { l: 0, r: 0, b: 0, t: 40 }
+                });
+
+                // GRÁFICO 2: MAPA DELTA (DIFERENCIA REAL)
+                Plotly.react('grafico-delta', [{
+                    z: cal.z_delta, x: cal.rpm, y: cal.carga,
+                    type: 'surface', colorscale: 'RdBu', reversescale: true, contours: contornoMalla, showscale: false
+                }], {
+                    title: { text: 'Mapa Delta: Diferencia Real (ms)', font: { color: '#f8fafc', size: 15 } },
+                    paper_bgcolor: '#090d16',
+                    scene: {
+                        xaxis: { title: 'RPM', color: '#94a3b8' },
+                        yaxis: { title: 'Carga (%)', color: '#94a3b8' },
+                        zaxis: { title: 'Delta (ms)', color: '#f43f5e' },
+                        camera: camaraFija
+                    },
+                    margin: { l: 0, r: 0, b: 0, t: 40 }
+                });
+            }
+
+            if (esCargaInicial) {
+                const contenedorHex = document.getElementById("contenedor-hex");
+                contenedorHex.innerHTML = "";
+                datos.visor_hex.forEach(fila => {
+                    contenedorHex.innerHTML += `
+                        <div class="fila-hex">
+                            <div class="col-offset">${fila.offset}</div>
+                            <div>${fila.hex}</div>
+                            <div class="col-ascii">${fila.ascii}</div>
+                        </div>`;
+                });
+            }
+        }
+
+        async function descargarCalibrado() {
+            const input = document.getElementById("input-bin");
+            const formData = new FormData();
+            formData.append("archivo_bin", input.files[0]);
+            formData.append("recorte", document.getElementById("in-recorte").value);
+            formData.append("rpm_min", document.getElementById("in-rpm-min").value);
+            formData.append("rpm_max", document.getElementById("in-rpm-max").value);
+            formData.append("carga_min", document.getElementById("in-carga-min").value);
+            formData.append("carga_max", document.getElementById("in-carga-max").value);
+            formData.append("pasadas", document.getElementById("in-pasadas").value);
+
+            const respuesta = await fetch("/calibrar", { method: "POST", body: formData });
+            const blob = await respuesta.blob();
+            const enlace = document.createElement("a");
+            enlace.href = window.URL.createObjectURL(blob);
+            enlace.download = input.files[0].name.replace(".bin", `_ECO_${document.getElementById("in-recorte").value}pct.bin`);
+            enlace.click();
+        }
+    </script>
+
+</body>
+</html>
